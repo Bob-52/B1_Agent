@@ -88,8 +88,7 @@ python3 main.py
 
 本系统已集成阿里云百炼平台的**Qwen-Plus模型**：
 
-- **模型**: qwen-plus  
-- **API密钥**: sk-cc5fd05959ce4dacaba4014612582dab
+- **模型**: qwen-plus
 - **特性**: 中文优化、强推理能力、工具调用支持
 
 ### 基础使用
@@ -99,7 +98,7 @@ from core.agent import Agent
 from core.qwen_client import create_qwen_client
 
 # 使用Qwen-Plus模型
-qwen_client = create_qwen_client("sk-cc5fd05959ce4dacaba4014612582dab")
+qwen_client = create_qwen_client("your-qwen-api-key-here")
 agent = Agent(qwen_client, max_steps=10)
 
 # 执行任务
@@ -165,7 +164,7 @@ agent.add_custom_tool(CustomTool())
 | 变量名 | 描述 | 默认值 |
 |--------|------|--------|
 | `OPENAI_API_KEY` | OpenAI API密钥 | - |
-| `OPENAI_MODEL` | 使用的模型 | `gpt-3.5-turbo` |
+| `OPENAI_MODEL` | 使用的模型 | `qwen-plus` |
 | `DEBUG` | 调试模式 | `True` |
 | `LOG_LEVEL` | 日志级别 | `INFO` |
 | `HOST` | Web服务主机 | `127.0.0.1` |
