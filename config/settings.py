@@ -13,11 +13,7 @@ class Settings(BaseSettings):
     
     # 搜索API配置
     use_real_search: bool = True  # 是否使用真实搜索
-    google_api_key: str = ""
-    google_search_engine_id: str = ""
-    bing_api_key: str = ""
-    bing_endpoint: str = "https://api.bing.microsoft.com/v7.0/search"
-    serpapi_key: str = ""
+    tavily_api_key: str = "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"  # Tavily Search API密钥
     
     # 应用配置
     debug: bool = True

@@ -5,21 +5,20 @@
 ## 特性
 
 ### 核心功能
-- **ReAct模式实现**: 完整的Reasoning + Acting循环
-- **工具调用系统**: 支持搜索、计算、文件操作等基础工具
-- **智能决策**: 基于上下文的工具选择和任务规划
+- **ReAct模式实现**: 完整的Reasoning + Acting循环。
+- **真实工具调用**: 集成Tavily API实现真实互联网搜索，并支持计算、文件操作等工具。
+- **智能优化**: 内置思维质量评估、Token效率平衡和任务行为适配器，动态优化Agent执行过程。
 
 ### 深度观测
-- **轨迹捕获**: 记录每一步的输入、输出、耗时、状态变化
-- **决策分析**: 分析Agent如何选择工具、制定计划、调整策略
-- **性能画像**: Token消耗、API调用次数、执行效率等指标
-- **错误诊断**: 异常情况的完整上下文和恢复路径
+- **轨迹捕获**: 记录每一步的思考、行动、观察，以及耗时、Token消耗等性能指标。
+- **决策分析**: 分析Agent如何选择工具、制定计划、调整策略。
+- **错误诊断**: 捕获异常情况的完整上下文和恢复路径。
 
 ### 可视化分析
-- **执行轨迹可视化**: 直观展示完整的执行过程
-- **交互式调试界面**: 实时监控和分析
-- **多维度数据统计**: 性能指标和趋势分析
-- **轨迹搜索对比**: 快速定位和分析问题
+- **执行轨迹可视化**: 直观展示完整的ReAct执行过程。
+- **交互式执行界面**: 实时提交任务并观察流式输出。
+- **深度数据分析面板**: 提供思维质量、完成质量、Token效率和成本的多维度分析。
+- **轨迹管理**: 支持对历史执行记录的搜索和过滤。
 
 ## 系统架构
 
@@ -30,22 +29,20 @@ B1_Agent_Execution_Engine/
 │   ├── react_engine.py     # ReAct模式实现
 │   ├── tool_manager.py     # 工具管理器
 │   ├── memory.py           # 记忆和状态管理
-│   └── models.py           # 数据模型定义
+│   ├── thought_quality_assessor.py # 思维质量评估
+│   └── ...                 # (Token效率、任务适配等)
 ├── tools/                   # 工具集合
-│   ├── base_tool.py        # 工具基类
-│   ├── search_tool.py      # 搜索工具
-│   ├── calculator.py       # 计算工具
-│   └── file_tool.py        # 文件操作工具
+│   ├── base_tool.py
+│   ├── web_search_tool.py  # 真实网络搜索
+│   └── ...
 ├── observation/             # 观测系统
-│   ├── tracer.py           # 轨迹追踪器
-│   ├── analyzer.py         # 决策分析器
-│   ├── metrics.py          # 性能指标收集
-│   └── storage.py          # 数据存储
+│   ├── storage.py          # 轨迹数据存储 (SQLite)
+│   ├── data_analyzer.py    # 深度数据分析
+│   └── ...
 ├── visualization/           # 可视化系统
-│   ├── web_interface.py    # Web界面
+│   ├── web_interface.py    # FastAPI Web服务
 │   └── templates/          # HTML模板
 ├── config/                  # 配置管理
-├── examples/               # 示例和测试
 └── main.py                 # 主启动文件
 ```
 
@@ -60,12 +57,7 @@ B1_Agent_Execution_Engine/
 # Windows用户
 start.bat
 ```
-
-一键启动脚本会自动：
-- 检查Python环境
-- 安装必要依赖  
-- 运行系统测试
-- 启动Web界面
+一键启动脚本会自动检查环境、安装依赖、运行测试并启动Web界面。
 
 ### 手动启动
 
@@ -73,225 +65,115 @@ start.bat
 # 1. 安装依赖
 pip3 install -r requirements.txt
 
-# 2. 运行系统测试
-python3 test_system.py
-
-# 3. 启动Web服务
+# 2. 启动Web服务
 python3 main.py
 
-# 4. 访问 http://localhost:8000
+# 3. 访问 http://localhost:8000
 ```
 
 ## 使用指南
 
-### Qwen-Plus模型集成
+### 模型与工具集成
+- **核心模型**: 系统已深度集成阿里云百炼平台的 **Qwen-Plus模型**，优化了中文理解和工具调用能力。
+- **真实搜索**: 集成 **Tavily Search API** 提供真实、高效的网络搜索功能。
 
-本系统已集成阿里云百炼平台的**Qwen-Plus模型**：
-
-- **模型**: qwen-plus
-- **特性**: 中文优化、强推理能力、工具调用支持
-
-### 基础使用
-
-```python
-from core.agent import Agent
-from core.qwen_client import create_qwen_client
-
-# 使用Qwen-Plus模型
-qwen_client = create_qwen_client("your-qwen-api-key-here")
-agent = Agent(qwen_client, max_steps=10)
-
-# 执行任务
-trace = agent.execute_task("计算 15 + 27 的结果，然后搜索相关的数学知识")
-
-# 查看结果
-print(f"执行结果: {trace.final_result}")
-print(f"执行步数: {len(trace.steps)}")
-print(f"执行时间: {trace.total_duration:.2f}秒")
-```
-
-### 观测分析
-
-```python
-from observation.tracer import ExecutionTracer
-from observation.analyzer import DecisionAnalyzer
-
-# 创建观测组件
-tracer = ExecutionTracer()
-analyzer = DecisionAnalyzer()
-
-# 开始轨迹追踪
-trace_id = tracer.start_trace("我的任务")
-
-# ... 执行任务 ...
-
-# 完成追踪
-completed_trace = tracer.end_trace("任务完成", success=True)
-
-# 分析轨迹
-analysis = analyzer.analyze_trace(completed_trace)
-print("推理质量:", analysis['reasoning_quality'])
-print("工具选择:", analysis['tool_selection'])
-```
-
-### 自定义工具
-
-```python
-from tools.base_tool import BaseTool, ToolResult
-
-class CustomTool(BaseTool):
-    def __init__(self):
-        super().__init__("custom_tool", "自定义工具描述")
-    
-    def get_parameters(self):
-        return {
-            "input": {"type": "string", "required": True, "description": "输入参数"}
-        }
-    
-    def execute(self, **kwargs):
-        # 实现工具逻辑
-        result = f"处理结果: {kwargs.get('input', '')}"
-        return ToolResult(success=True, result=result)
-
-# 注册工具
-agent.add_custom_tool(CustomTool())
-```
-
-## 配置选项
-
-### 环境变量
+### 配置选项
+在项目根目录下创建 `.env` 文件（可从 `config.example` 复制），并填入以下环境变量：
 
 | 变量名 | 描述 | 默认值 |
-|--------|------|--------|
-| `OPENAI_API_KEY` | OpenAI API密钥 | - |
-| `OPENAI_MODEL` | 使用的模型 | `qwen-plus` |
-| `DEBUG` | 调试模式 | `True` |
-| `LOG_LEVEL` | 日志级别 | `INFO` |
-| `HOST` | Web服务主机 | `127.0.0.1` |
-| `PORT` | Web服务端口 | `8000` |
-| `DATA_DIR` | 数据存储目录 | `./data` |
-| `LOGS_DIR` | 日志存储目录 | `./logs` |
+|--------------|--------------------------|---------------|
+| `QWEN_API_KEY` | 阿里云百炼平台API密钥    | -             |
+| `TAVILY_API_KEY` | Tavily Search API密钥    | -             |
+| `DEBUG`        | 调试模式                 | `True`        |
+| `HOST`         | Web服务主机              | `127.0.0.1`   |
+| `PORT`         | Web服务端口              | `8000`        |
 
-### Agent配置
-
-```python
-# 创建Agent时的配置选项
-agent = Agent(
-    llm_client=openai,
-    max_steps=10,        # 最大执行步数
-)
-
-# 工具安全配置
-file_tool = FileTool(
-    allowed_dirs=["./data", "./examples"]  # 允许访问的目录
-)
-```
 
 ## Web界面功能
 
 ### 主仪表板
-- 系统状态概览
-- 执行统计信息
-- 最近执行记录
-- 实时性能指标
+- 系统状态概览与最近执行记录。
+- 核心性能指标（总执行次数、成功率等）统计。
 
 ### 任务执行
-- 交互式任务提交
-- 实时执行状态
-- 结果展示和分析
+- 交互式任务提交界面。
+- 实时流式输出，展示Agent的完整ReAct思考过程。
 
 ### 轨迹管理
-- 执行轨迹列表
-- 详细轨迹查看
-- 搜索和过滤
-- 轨迹对比分析
+- 集中展示所有历史执行轨迹。
+- 提供轨迹详情查看、搜索和过滤功能。
 
 ### 数据分析
-- 性能趋势分析
-- 工具使用统计
-- 错误模式识别
-- 效率优化建议
+- **思维质量评估**: 分析Agent推理的逻辑连贯性、目标对齐度等。
+- **完成质量性**: 统计任务完成率、答案准确性和回答完整性。
+- **Token使用效率**: 追踪Token消耗，评估使用效率和优化机会。
+- **Token成本累计**: 估算并累计Token使用成本。
 
 ## 开发和测试
 
 ### 运行测试
-
+项目内置了完整的测试套件，用于验证核心功能。
 ```bash
-# 运行基础功能测试
-python examples/basic_usage.py
-
-# 测试特定组件
-python -c "from core.tool_manager import ToolManager; tm = ToolManager(); print(tm.get_available_tools())"
+# 运行系统深度测试
+python3 run_deep_tests.py
 ```
 
-### 添加新工具
+### 扩展功能
+- **添加新工具**: 在 `tools/` 目录下继承 `BaseTool` 类并实现相应方法，然后在 `ToolManager` 中注册。
+- **扩展观测功能**: 在 `observation/` 目录中扩展分析器或指标收集器，并在Web界面中添加可视化。
 
-1. 继承 `BaseTool` 类
-2. 实现 `execute()` 和 `get_parameters()` 方法
-3. 在 `ToolManager` 中注册工具
+## 核心设计哲学：观测与分析
 
-### 扩展观测功能
+### 1. 循环思考的检测与处理
 
-1. 在 `DecisionAnalyzer` 中添加新的分析方法
-2. 在 `MetricsCollector` 中添加新的指标收集
-3. 在Web界面中添加相应的可视化
+- **问题**: Agent在什么情况下会陷入循环思考？
+  - 当工具重复返回无效结果、观察信息模糊不清，或Agent的推理模式陷入僵化时，容易产生无意义的重复循环，浪费大量Token。
 
-## 设计理念
+- **解决方案**:
+  - **重复状态检测**: 引擎会监控连续步骤中的思考和行动，如果发现连续N次执行相同的工具或产生高度相似的思考，将主动干预。
+  - **动态回退策略**: 系统内置了明确的回退机制。例如，在搜索任务中，如果`web_search`工具连续2次未能提供有效数据，Agent将被强制中断搜索，并切换到基于其内部知识库的回答模式，从而打破循环。
 
-### 最小化但完整
-- 控制代码复杂度（核心功能200-500行）
-- 保持功能完整性
-- 专注核心价值
+### 2. 思维质量的量化
 
-### 观测优先
-- 将可观测性作为一等公民
-- 深度分析每个决策过程
-- 提供丰富的调试信息
+- **问题**: 如何量化Agent的“思维质量”？什么指标能反映推理的有效性？
+  - “思维质量”是一个抽象概念，难以直接评估。我们将其拆解为可量化的具体指标。
 
-### 理解导向
-- 从零实现核心逻辑
-- 避免黑盒框架依赖
-- 体现对Agent机制的深度理解
+- **解决方案**:
+  - 系统内置了`ThoughtQualityAssessor`（思维质量评估器），通过以下四个核心维度来综合评估每一步思考的质量：
+    1.  **逻辑连贯性 (Logical Coherence)**: 评估思考过程是否符合逻辑、前后一致。
+    2.  **目标对齐度 (Goal Alignment)**: 评估思考内容是否与当前任务目标紧密相关。
+    3.  **信息密度 (Information Density)**: 评估思考中包含的有效信息量，避免空洞、泛泛的推理。
+    4.  **决策清晰度 (Decision Clarity)**: 评估思考是否导向一个明确、可执行的行动决策。
+  - 这些指标最终会汇聚成一个综合的“思维质量分”，用于后续的优化和分析。
 
-## 性能特点
+### 3. Token效率与任务质量的平衡
 
-### 执行效率
-- 平均执行时间: < 30秒/任务
-- 支持并发执行
-- 智能缓存机制
+- **问题**: Token使用效率和任务完成质量之间如何平衡？
+  - 过度追求Token效率可能导致推理不充分、答案质量下降；而过度追求质量则可能造成巨大的Token浪费。
 
-### 资源使用
-- 内存占用: < 100MB
-- 磁盘存储: 轻量级SQLite
-- CPU使用: 低开销设计
+- **解决方案**:
+  - 我们引入了`TokenEfficiencyBalancer`（Token效率与质量平衡器），通过以下机制实现动态平衡：
+    - **任务复杂度分类**: Agent在执行前会自动评估任务复杂度（简单、中等、复杂）。
+    - **动态Token预算**: 根据任务复杂度，系统会分配合理的Token预算。
+    - **自适应执行模式**:
+        - **质量优先模式**: 在任务初期或质量评估分数较低时，允许更深入的思考和更多的Token消耗。
+        - **效率优先模式**: 当任务进展顺利、质量达标或Token预算紧张时，系统会切换到更简洁的推理模式，优先考虑执行效率。
 
-### 扩展性
-- 模块化架构
-- 插件式工具系统
-- 灵活的配置管理
+### 4. 任务行为模式的差异
 
-## 贡献指南
+- **问题**: 不同类型任务的Agent行为模式有什么差异？
+  - 搜索、计算、文件操作等不同类型的任务，其最优的执行路径和策略截然不同，“一刀切”的模式无法实现最佳效果。
 
-1. Fork项目
-2. 创建功能分支
-3. 提交代码变更
-4. 发起Pull Request
+- **解决方案**:
+  - 系统集成了`TaskBehaviorAdapter`（任务行为适配器），实现了任务的自动化分类和行为模式的动态调整：
+    - **任务自动分类**: 根据任务描述中的关键词，Agent会自动将任务识别为 **搜索型、计算型、复合型、文件操作型** 等。
+    - **匹配最优行为模式**: 每种任务类型都匹配了一套最优的行为模式配置，包括：
+        - 不同的 **最大执行步数** (例如，计算任务步数较少，分析任务则更多)。
+        - 不同的 **工具使用策略** (例如，搜索任务鼓励积极使用搜索工具，而知识问答型任务则会限制工具使用)。
+        - 不同的 **回退机制** (例如，搜索失败后切换知识库，而文件操作失败则倾向于重试)。
+
+通过以上设计，B1 Agent引擎不仅能完成任务，更能以一种可观测、可分析、可优化的方式来完成，体现了对Agent核心机制的深度理解。
 
 ## 许可证
 
 本项目采用 MIT 许可证 - 详见 [LICENSE](LICENSE) 文件
-
-## 致谢
-
-感谢所有为这个项目做出贡献的开发者和用户！
-
----
-
-## 相关链接
-
-- [技术文档](docs/)
-- [API参考](docs/api.md)
-- [常见问题](docs/faq.md)
-- [更新日志](CHANGELOG.md)
-
-**让我们一起探索Agent的奥秘！**

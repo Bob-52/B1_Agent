@@ -5,16 +5,8 @@ QWEN_MODEL=qwen-plus
 # 搜索API配置
 USE_REAL_SEARCH=true
 
-# Google Custom Search API (推荐)
-GOOGLE_API_KEY=your_google_api_key_here
-GOOGLE_SEARCH_ENGINE_ID=your_search_engine_id_here
-
-# Bing Search API
-BING_API_KEY=your_bing_api_key_here
-BING_ENDPOINT=https://api.bing.microsoft.com/v7.0/search
-
-# SerpAPI (支持多个搜索引擎)
-SERPAPI_KEY=your_serpapi_key_here
+# Tavily Search API (推荐)
+TAVILY_API_KEY=your_tavily_api_key_here
 
 # 应用配置
 DEBUG=True

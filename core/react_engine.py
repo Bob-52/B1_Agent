@@ -19,6 +19,9 @@ class ReActEngine:
         self.memory = memory
         self.search_attempts = 0  # 搜索尝试计数器
         
+        # 优化器组件（可选），由Agent在执行时动态传入
+        self.optimization_config: Optional[Dict[str, Any]] = None
+        
         # ReAct提示模板
         self.react_prompt_template = """你是一个智能助手，使用ReAct模式来解决问题。
 
@@ -47,7 +50,11 @@ ReAct模式包含三个步骤：
 - 避免重复搜索相同或相似的关键词超过2次
 - 如果搜索结果只显示通用描述而无具体数据，立即切换到知识库回答
 - **重要：当任务完成时，请提供自然、易读的最终答案，避免使用工具格式化输出**
+- **数据充分性检查**：如果搜索结果已经包含了问题所需的全部信息，立即停止搜索并提供答案
+- **避免重复推理**：如果已经获得完整答案，不要重复相同的思考过程
 - 最大化利用每次搜索获得的信息，不要忽视已有的数据
+- **即使你认为某个操作可能无效，也应该尝试使用工具执行它，以便观察实际结果。**
+- **如果任务描述不清晰，无法执行，请直接在 "Final Answer" 中向用户提问以获取更多信息。**
 
 请按照以下格式回复：
 Thought: [你的思考过程]
@@ -63,8 +70,20 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
 示例2：对于人口密度计算，最终答案应该是"根据最新数据，北京市2023年常住人口为2184万人，面积16410平方公里，计算得出人口密度约为1331人/平方公里。"而不是工具格式化的输出。
 """
     
-    def execute_step(self, task: str, step_number: int) -> ExecutionStep:
+    def set_optimization_config(self, config: Dict[str, Any], quality_assessor, token_balancer):
+        """设置优化配置"""
+        self.optimization_config = config
+        self.quality_assessor = quality_assessor
+        self.token_balancer = token_balancer
+        
+        if config:
+            # 根据任务类型调整搜索限制
+            self.search_attempts_limit = config.get("search_attempts_limit", 2)
+            print(f"优化配置已应用: {config['task_type']} 模式")
+    
+    def execute_step(self, task: str, step_number: int, optimization_config: Optional[Dict[str, Any]] = None) -> ExecutionStep:
         """执行单个ReAct步骤"""
+        self.optimization_config = optimization_config
         start_time = time.time()
         
         step = ExecutionStep(
@@ -90,12 +109,12 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
             if "action" in parsed_response and "action_input" in parsed_response:
                 action_name = parsed_response["action"]
                 
-                # 检查搜索回退机制
-                if action_name in ["web_search", "search"] and self.search_attempts >= 2:
-                    # 如果已经搜索2次且仍要搜索，强制使用知识库回答
-                    # 根据任务类型提供具体的知识库回答
+                # 检查搜索回退机制（使用动态限制）
+                search_limit = self.optimization_config.get("search_attempts_limit", 2) if self.optimization_config else 2
+                if action_name in ["web_search", "search"] and self.search_attempts >= search_limit:
+                    # 如果已经搜索N次且仍要搜索，强制使用知识库回答
                     fallback_answer = self._generate_knowledge_based_answer(step.thought, task)
-                    step.observation = f"搜索功能暂时受限，基于知识库回答：{fallback_answer}"
+                    step.observation = f"搜索功能暂时受限（已达{search_limit}次上限），基于知识库回答：{fallback_answer}"
                     return step
                 
                 tool_call = self.tool_manager.execute_tool(
@@ -108,11 +127,16 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
                 if action_name in ["web_search", "search"]:
                     self.search_attempts += 1
                     
-                    # 检查搜索结果质量
-                    if tool_call.success and self._is_low_quality_search_result(tool_call.result):
-                        step.observation = f"{tool_call.result}\n\n注意：搜索结果未包含具体数据。如需继续，请考虑使用不同关键词或直接基于知识回答。"
-                    elif tool_call.success:
-                        step.observation = tool_call.result
+                    # 检查搜索结果质量和数据充分性
+                    if tool_call.success:
+                        # 检查是否已获得充分数据
+                        if self._has_sufficient_search_data_from_result(tool_call.result, task):
+                            # 提取关键信息并提供自然答案
+                            step.observation = self._generate_natural_answer_from_search(tool_call.result, task)
+                        elif self._is_low_quality_search_result(tool_call.result):
+                            step.observation = f"{tool_call.result}\n\n注意：搜索结果未包含具体数据。如需继续，请考虑使用不同关键词或直接基于知识回答。"
+                        else:
+                            step.observation = tool_call.result
                     else:
                         step.observation = tool_call.error_message
                 else:
@@ -137,13 +161,22 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
             # 更新记忆
             self.memory.add_execution_step(step)
             self.memory.add_context(
-                f"Step {step_number}: {step.thought[:100]}... -> {step.observation[:100]}..."
+                f"Step {step_number}: {step.thought[:100]}... -> {step.observation[:500]}..."
             )
         
         return step
     
     def _generate_response(self, task: str) -> str:
         """生成LLM响应"""
+        
+        # 动态获取优化配置
+        dynamic_prompt_additions = ""
+        if self.optimization_config:
+            if "execution_mode" in self.optimization_config:
+                dynamic_prompt_additions += f"- 当前执行模式: {self.optimization_config['execution_mode']} (质量优先 vs 效率优先)\n"
+            if "quality_hint" in self.optimization_config:
+                dynamic_prompt_additions += f"- 质量提示: {self.optimization_config['quality_hint']}\n"
+        
         # 构建提示
         prompt = self.react_prompt_template.format(
             task=task,
@@ -151,7 +184,14 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
             execution_history=self.memory.get_context()
         )
         
+        # 插入动态提示
+        if dynamic_prompt_additions:
+            prompt = prompt.replace("重要说明：", f"重要说明：\n{dynamic_prompt_additions}")
+        
         try:
+            # 获取动态Token限制
+            max_tokens = self.optimization_config.get("token_limit", 1000) if self.optimization_config else 1000
+            
             # 调用LLM（适配Qwen客户端）
             response = self.llm_client.chat.create(
                 model="qwen-plus",
@@ -160,7 +200,7 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0.3,
-                max_tokens=1000
+                max_tokens=max_tokens
             )
             
             return response.choices[0].message.content
@@ -381,7 +421,10 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
             "已经获得了.*数据",
             "任务可以完成",
             "无需进一步操作",
-            "已查到.*数据"
+            "已查到.*数据",
+            "这是一个.*未定义的操作",
+            "没有数学意义",
+            "无法进行计算"
         ]
         
         for pattern in task_completion_thoughts:
@@ -389,17 +432,178 @@ Final Answer: [自然、易读的最终答案，用正常的对话语言回答�
                 return True
         
         # 对于搜索任务，额外检查是否已获得足够信息
-        if "搜索" in self.memory.agent_state.current_task and has_completion_indicator:
-            # 检查最终答案是否包含具体信息（长度检查）
-            if "任务完成:" in step.observation:
-                answer_content = step.observation.split("任务完成:")[-1].strip()
-                # 如果答案内容足够详细（超过50个字符），认为任务完成
-                return len(answer_content) > 50
-            elif len(step.observation) > 50 and has_completion_indicator:
-                # 如果观察结果足够详细且有完成标识，认为任务完成
+        if "搜索" in self.memory.agent_state.current_task:
+            # 检查是否已获得问题所需的完整数据
+            if self._has_sufficient_search_data(step, self.memory.agent_state.current_task):
                 return True
+                
+            # 检查最终答案是否包含具体信息（长度检查）
+            if has_completion_indicator:
+                if "任务完成:" in step.observation:
+                    answer_content = step.observation.split("任务完成:")[-1].strip()
+                    # 如果答案内容足够详细（超过50个字符），认为任务完成
+                    return len(answer_content) > 50
+                elif len(step.observation) > 50:
+                    # 如果观察结果足够详细且有完成标识，认为任务完成
+                    return True
         
         return has_completion_indicator
+    
+    def _has_sufficient_search_data(self, step: ExecutionStep, task: str) -> bool:
+        """检查是否已获得问题所需的充分数据"""
+        observation = step.observation
+        task_lower = task.lower()
+        
+        # 针对不同类型的查询检查数据充分性
+        required_data_found = 0
+        total_required = 0
+        
+        # 面积和人口查询
+        if "面积" in task_lower and "人口" in task_lower:
+            total_required = 2
+            # 检查面积数据
+            if re.search(r'\d+\.?\d*\s*平方公里', observation) or re.search(r'\d+\.?\d*km²', observation):
+                required_data_found += 1
+            # 检查人口数据  
+            if (re.search(r'\d+\.?\d*万人', observation) or 
+                re.search(r'人口.*?\d+\.?\d*万', observation) or
+                re.search(r'常住人口\d+\.?\d*万', observation) or
+                re.search(r'\d+\.?\d*万.*人口', observation)):
+                required_data_found += 1
+        
+        # 单独面积查询
+        elif "面积" in task_lower:
+            total_required = 1
+            if re.search(r'\d+\.?\d*\s*平方公里', observation):
+                required_data_found += 1
+        
+        # 单独人口查询
+        elif "人口" in task_lower:
+            total_required = 1
+            if re.search(r'\d+\.?\d*万人', observation) or re.search(r'人口.*?\d+\.?\d*万', observation):
+                required_data_found += 1
+        
+        # 距离和时间查询（如高铁路线）
+        elif "距离" in task_lower and "时间" in task_lower:
+            total_required = 2
+            if re.search(r'\d+\.?\d*公里', observation):
+                required_data_found += 1
+            if re.search(r'\d+\.?\d*小时', observation) or re.search(r'\d+\.?\d*分钟', observation):
+                required_data_found += 1
+        
+        # 检查是否获得了足够的数据
+        if total_required > 0 and required_data_found >= total_required:
+            return True
+        
+        # 检查是否观察结果已经很详细且包含多个具体数据点
+        if len(observation) > 100:
+            data_indicators = [
+                r'\d+\.?\d*万人',      # 人口数据
+                r'\d+\.?\d*平方公里',   # 面积数据
+                r'\d{4}年',            # 年份
+                r'\d+\.?\d*公里',      # 距离
+                r'\d+\.?\d*小时',      # 时间
+                r'\d+\.?\d*分钟',      # 时间
+                r'\d+\.?\d*亿',        # 亿为单位
+            ]
+            
+            data_count = sum(1 for pattern in data_indicators if re.search(pattern, observation))
+            # 如果包含2个或以上数据指标，认为数据充分
+            if data_count >= 2:
+                return True
+        
+        return False
+    
+    def _has_sufficient_search_data_from_result(self, search_result: str, task: str) -> bool:
+        """检查搜索结果是否包含任务所需的充分数据"""
+        task_lower = task.lower()
+        
+        # 面积和人口查询
+        if "面积" in task_lower and "人口" in task_lower:
+            has_area = bool(re.search(r'\d+\.?\d*\s*平方公里', search_result) or 
+                           re.search(r'\d+\.?\d*km²', search_result))
+            has_population = bool(re.search(r'\d+\.?\d*万人', search_result) or 
+                                 re.search(r'人口.*?\d+\.?\d*万', search_result) or
+                                 re.search(r'常住人口\d+\.?\d*万', search_result))
+            return has_area and has_population
+        
+        # 单独面积查询
+        elif "面积" in task_lower:
+            return bool(re.search(r'\d+\.?\d*\s*平方公里', search_result))
+        
+        # 单独人口查询
+        elif "人口" in task_lower:
+            return bool(re.search(r'\d+\.?\d*万人', search_result) or 
+                       re.search(r'人口.*?\d+\.?\d*万', search_result))
+        
+        return False
+    
+    def _generate_natural_answer_from_search(self, search_result: str, task: str) -> str:
+        """从搜索结果生成自然的答案"""
+        task_lower = task.lower()
+        
+        # 提取面积数据
+        area_match = re.search(r'(\d+\.?\d*)\s*平方公里', search_result)
+        area_km2_match = re.search(r'(\d+\.?\d*)\s*km²', search_result)
+        
+        # 提取人口数据 - 更精确的匹配
+        population_matches = []
+        
+        # 直接匹配"常住人口XXXX万人"
+        direct_matches = re.findall(r'常住人口(\d+\.?\d*)万人', search_result)
+        population_matches.extend(direct_matches)
+        
+        # 匹配"人口XXXX万人"
+        context_matches = re.findall(r'人口.*?(\d+\.?\d*)万', search_result)
+        population_matches.extend(context_matches)
+        
+        # 匹配"XXXX万人"（在人口相关上下文中）
+        if '人口' in search_result:
+            general_matches = re.findall(r'(\d+\.?\d*)万人', search_result)
+            population_matches.extend(general_matches)
+        
+        area_value = None
+        population_value = None
+        
+        if area_match:
+            area_value = area_match.group(1)
+        elif area_km2_match:
+            area_value = area_km2_match.group(1)
+        
+        # 选择最合适的人口数据
+        if population_matches:
+            # 去重并选择最合理的数值（避免异常大的数字）
+            unique_populations = list(set(population_matches))
+            valid_populations = [p for p in unique_populations if 10 <= float(p) <= 5000]  # 合理的人口范围（10万-5000万）
+            if valid_populations:
+                population_value = max(valid_populations, key=float)
+            elif unique_populations:
+                population_value = unique_populations[0]
+        
+        # 生成自然答案
+        city_name = self._extract_city_from_task(task)
+        if "面积" in task_lower and "人口" in task_lower:
+            if area_value and population_value:
+                return f"根据最新数据，{city_name}总面积为{area_value}平方公里，常住人口为{population_value}万人。"
+        elif "面积" in task_lower and area_value:
+            return f"{city_name}总面积为{area_value}平方公里。"
+        elif "人口" in task_lower and population_value:
+            return f"{city_name}常住人口为{population_value}万人。"
+        
+        # 如果无法提取具体数据，返回原结果
+        return search_result
+    
+    def _extract_city_from_task(self, task: str) -> str:
+        """从任务中提取城市名称"""
+        if "北京" in task:
+            return "北京市"
+        elif "上海" in task:
+            return "上海市"
+        elif "广州" in task:
+            return "广州市"
+        elif "深圳" in task:
+            return "深圳市"
+        return ""
     
     def get_execution_summary(self) -> Dict[str, Any]:
         """获取执行摘要"""

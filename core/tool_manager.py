@@ -22,8 +22,16 @@ class ToolManager:
         """注册默认工具"""
         # 根据配置选择搜索工具
         if self.use_real_search:
-            search_tool = WebSearchTool()
-            print("使用真实网络搜索")
+            # 获取配置
+            from config import get_settings
+            settings = get_settings()
+            
+            # 传递Tavily API配置
+            search_config = {
+                "tavily_api_key": settings.tavily_api_key
+            }
+            search_tool = WebSearchTool(search_config)
+            print("使用Tavily Search真实网络搜索")
         else:
             search_tool = SearchTool()
             print("模拟搜索已禁用，请启用真实搜索")

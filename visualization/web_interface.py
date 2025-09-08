@@ -18,6 +18,7 @@ from observation.tracer import ExecutionTracer
 from observation.analyzer import DecisionAnalyzer
 from observation.metrics import MetricsCollector
 from observation.storage import TraceStorage
+from observation.data_analyzer import DataAnalyzer
 from config import get_settings
 
 
@@ -33,6 +34,7 @@ class WebInterface:
         self.analyzer = DecisionAnalyzer()
         self.metrics_collector = MetricsCollector()
         self.storage = TraceStorage()
+        self.data_analyzer = DataAnalyzer()
         
         # 初始化Qwen-Plus Agent
         self.agent = None
@@ -156,15 +158,16 @@ class WebInterface:
             })
         
         @self.app.get("/analytics", response_class=HTMLResponse)
-        async def analytics_page(request: Request):
-            """分析页面"""
-            performance_report = self.metrics_collector.get_performance_report()
-            stats = self.storage.get_statistics()
-            
-            return self.templates.TemplateResponse("analytics.html", {
-                "request": request,
-                "performance_report": performance_report,
-                "stats": stats
+        async def analytics_redirect(request: Request):
+            """兼容旧链接，重定向到数据分析面板"""
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse(url="/data-analysis", status_code=307)
+        
+        @self.app.get("/data-analysis", response_class=HTMLResponse)
+        async def data_analysis_page(request: Request):
+            """数据分析面板页面"""
+            return self.templates.TemplateResponse("data_analysis.html", {
+                "request": request
             })
         
         @self.app.get("/api/traces")
@@ -200,6 +203,55 @@ class WebInterface:
             """搜索轨迹API"""
             traces = self.storage.search_traces(query)
             return {"traces": traces}
+        
+        @self.app.get("/api/data-analysis/comprehensive")
+        async def api_comprehensive_analysis(days: int = 30):
+            """获取综合数据分析报告API"""
+            try:
+                analysis = self.data_analyzer.get_comprehensive_analysis(days)
+                return analysis
+            except Exception as e:
+                return {"error": str(e), "status": "error"}
+        
+        @self.app.get("/api/data-analysis/thought-quality")
+        async def api_thought_quality_analysis(days: int = 30):
+            """获取思维质量分析API"""
+            try:
+                traces = self.data_analyzer._get_recent_traces(days)
+                analysis = self.data_analyzer._analyze_thought_quality_trends(traces)
+                return analysis
+            except Exception as e:
+                return {"error": str(e), "status": "error"}
+        
+        @self.app.get("/api/data-analysis/completion-quality")
+        async def api_completion_quality_analysis(days: int = 30):
+            """获取完成质量分析API"""
+            try:
+                traces = self.data_analyzer._get_recent_traces(days)
+                analysis = self.data_analyzer._analyze_completion_quality(traces)
+                return analysis
+            except Exception as e:
+                return {"error": str(e), "status": "error"}
+        
+        @self.app.get("/api/data-analysis/token-efficiency")
+        async def api_token_efficiency_analysis(days: int = 30):
+            """获取Token效率分析API"""
+            try:
+                traces = self.data_analyzer._get_recent_traces(days)
+                analysis = self.data_analyzer._analyze_token_efficiency(traces)
+                return analysis
+            except Exception as e:
+                return {"error": str(e), "status": "error"}
+        
+        @self.app.get("/api/data-analysis/token-costs")
+        async def api_token_costs_analysis(days: int = 30):
+            """获取Token成本分析API"""
+            try:
+                traces = self.data_analyzer._get_recent_traces(days)
+                analysis = self.data_analyzer._analyze_token_costs(traces)
+                return analysis
+            except Exception as e:
+                return {"error": str(e), "status": "error"}
         
         @self.app.get("/api/execution/status")
         async def api_execution_status():
@@ -267,7 +319,7 @@ class WebInterface:
                 <a class="nav-link" href="/"><i class="fas fa-tachometer-alt"></i> 仪表板</a>
                 <a class="nav-link" href="/execute"><i class="fas fa-play"></i> 执行任务</a>
                 <a class="nav-link" href="/traces"><i class="fas fa-list"></i> 轨迹记录</a>
-                <a class="nav-link" href="/analytics"><i class="fas fa-chart-bar"></i> 数据分析</a>
+                <a class="nav-link" href="/data-analysis"><i class="fas fa-chart-line"></i> 数据分析</a>
             </div>
         </div>
     </nav>

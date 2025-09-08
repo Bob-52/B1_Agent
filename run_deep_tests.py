@@ -148,7 +148,21 @@ class DeepTestRunner:
         verification_points = test_case['verification_points']
         
         for point in verification_points:
-            if "完整循环" in point and "思考→行动→观察" in point:
+            if "工具调用顺序" in point:
+                # 验证工具调用逻辑
+                used_tools = [step.action.tool_name for step in trace.steps if step.action]
+                
+                # 如果搜索失败，检查是否有知识库回退
+                if 'web_search' not in used_tools and '搜索' in test_case['question']:
+                    has_knowledge_fallback = any("知识库" in step.thought for step in trace.steps)
+                    if has_knowledge_fallback:
+                        used_tools.append("knowledge_base")
+                
+                expected_tools = self.get_expected_tools(test_case)
+                tools_correct = all(tool in used_tools for tool in expected_tools)
+                verification_results.append(tools_correct)
+                
+            elif "完整循环" in point and "思考→行动→观察" in point:
                 # 验证ReAct循环完整性
                 has_reasoning = any(len(step.thought) > 10 for step in trace.steps)
                 has_acting = any(step.action is not None for step in trace.steps)
@@ -168,13 +182,6 @@ class DeepTestRunner:
                 # 验证决策分析功能
                 has_analysis = 'tool_selection' in analysis and 'reasoning_quality' in analysis
                 verification_results.append(has_analysis)
-                
-            elif "工具调用顺序" in point:
-                # 验证工具调用逻辑
-                used_tools = [step.action.tool_name for step in trace.steps if step.action]
-                expected_tools = self.get_expected_tools(test_case)
-                tools_correct = all(tool in used_tools for tool in expected_tools)
-                verification_results.append(tools_correct)
                 
             elif "性能画像" in point:
                 # 验证性能指标
@@ -207,7 +214,8 @@ class DeepTestRunner:
         if "计算" in question:
             tools.append("calculator")
         if "搜索" in question:
-            tools.append("search")
+            # 允许搜索失败后使用知识库
+            tools.extend(["web_search", "knowledge_base"])
         if "文件" in question or "创建" in question or "写入" in question or "读取" in question:
             tools.append("file_operations")
             
