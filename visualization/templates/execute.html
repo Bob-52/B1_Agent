@@ -1,0 +1,414 @@
+{% extends "base.html" %}
+
+{% block title %}执行任务 - B1 Agent 执行引擎{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="fas fa-play"></i> 执行任务</h1>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h5>新任务执行</h5>
+            </div>
+            <div class="card-body">
+                {% if not agent_available %}
+                <div class="alert alert-warning">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    Agent未配置，请在配置文件中设置Qwen API密钥
+                </div>
+                {% endif %}
+                
+                <form id="executeForm" {% if not agent_available %}style="display:none"{% endif %}>
+                    <div class="mb-3">
+                        <label for="task" class="form-label">任务描述</label>
+                        <textarea class="form-control" id="task" name="task" rows="4" 
+                                placeholder="请描述您希望Agent执行的任务..." required></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="executeBtn">
+                        <i class="fas fa-play"></i> 执行任务
+                    </button>
+                </form>
+                
+                <div id="executionResult" class="mt-4" style="display:none">
+                    <h6>执行结果</h6>
+                    <div id="resultContent"></div>
+                </div>
+                
+                <!-- 流式输出窗口 -->
+                <div id="streamingOutput" class="mt-4" style="display:none">
+                    <h6><i class="fas fa-stream"></i> 执行过程 (ReAct推理范式)</h6>
+                    <div id="streamingContent" class="bg-light border rounded p-3" style="height: 400px; overflow-y: auto; font-family: 'Courier New', monospace;">
+                        <div id="streamingSteps"></div>
+                    </div>
+                    <div class="mt-2">
+                        <small class="text-muted">
+                            <i class="fas fa-info-circle"></i> 
+                            实时显示Agent的思考(Reasoning)、行动(Acting)、观察(Observing)过程
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5>执行状态</h5>
+            </div>
+            <div class="card-body" id="executionStatus">
+                <p class="text-muted">等待任务执行...</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('executeForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const executeBtn = document.getElementById('executeBtn');
+    const statusDiv = document.getElementById('executionStatus');
+    const resultDiv = document.getElementById('executionResult');
+    const streamingDiv = document.getElementById('streamingOutput');
+    const streamingSteps = document.getElementById('streamingSteps');
+    
+    executeBtn.disabled = true;
+    executeBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 执行中...';
+    
+    statusDiv.innerHTML = '<p class="text-info"><i class="fas fa-spinner fa-spin"></i> 正在执行任务...</p>';
+    
+    // 显示流式输出窗口
+    streamingDiv.style.display = 'block';
+    streamingSteps.innerHTML = '<div class="text-info"><i class="fas fa-play"></i> 开始执行任务...</div>';
+    
+    try {
+        const formData = new FormData();
+        formData.append('task', document.getElementById('task').value);
+        
+        // 启动流式监控
+        const taskText = document.getElementById('task').value;
+        startRealStreamingMonitor(taskText);
+        
+        const response = await fetch('/api/execute', {
+            method: 'POST',
+            body: formData
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            statusDiv.innerHTML = '<p class="text-success"><i class="fas fa-check"></i> 执行完成</p>';
+            resultDiv.style.display = 'block';
+            resultDiv.querySelector('#resultContent').innerHTML = `
+                <div class="alert alert-success">
+                    <strong>执行成功!</strong><br>
+                    <strong>轨迹ID:</strong> ${result.trace_id}<br>
+                    <strong>执行步数:</strong> ${result.steps}<br>
+                    <strong>执行时间:</strong> ${result.duration.toFixed(2)}秒<br>
+                    <strong>结果:</strong> ${result.result}
+                </div>
+                <a href="/trace/${result.trace_id}" class="btn btn-outline-primary">查看详细轨迹</a>
+            `;
+        } else {
+            statusDiv.innerHTML = '<p class="text-danger"><i class="fas fa-times"></i> 执行失败</p>';
+            resultDiv.style.display = 'block';
+            resultDiv.querySelector('#resultContent').innerHTML = `
+                <div class="alert alert-danger">
+                    <strong>执行失败:</strong> ${result.error}
+                </div>
+            `;
+        }
+    } catch (error) {
+        statusDiv.innerHTML = '<p class="text-danger"><i class="fas fa-times"></i> 执行出错</p>';
+        resultDiv.style.display = 'block';
+        resultDiv.querySelector('#resultContent').innerHTML = `
+            <div class="alert alert-danger">
+                <strong>网络错误:</strong> ${error.message}
+            </div>
+        `;
+    }
+    
+    executeBtn.disabled = false;
+    executeBtn.innerHTML = '<i class="fas fa-play"></i> 执行任务';
+});
+
+// 流式监控函数
+let streamingInterval;
+let eventSource;
+
+function startRealStreamingMonitor(taskText) {
+    const streamingSteps = document.getElementById('streamingSteps');
+    streamingSteps.innerHTML = '';
+    
+    // 尝试使用真实的流式输出
+    try {
+        // 启动Server-Sent Events连接
+        const formData = new FormData();
+        formData.append('task', taskText);
+        
+        fetch('/api/execute/stream', {
+            method: 'POST',
+            body: formData
+        }).then(response => {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            
+            function readStream() {
+                reader.read().then(({ done, value }) => {
+                    if (done) {
+                        return;
+                    }
+                    
+                    const chunk = decoder.decode(value);
+                    const lines = chunk.split('\n');
+                    
+                    for (const line of lines) {
+                        if (line.startsWith('data: ')) {
+                            try {
+                                const eventData = JSON.parse(line.substring(6));
+                                handleStreamingEvent(eventData, streamingSteps);
+                            } catch (e) {
+                                console.log('解析流式数据失败:', e);
+                            }
+                        }
+                    }
+                    
+                    readStream();
+                });
+            }
+            
+            readStream();
+        }).catch(error => {
+            console.log('流式输出不可用，使用模拟显示:', error);
+            simulateStreamingOutput(taskText, streamingSteps);
+        });
+        
+    } catch (error) {
+        console.log('流式输出初始化失败，使用模拟显示:', error);
+        simulateStreamingOutput(taskText, streamingSteps);
+    }
+}
+
+function handleStreamingEvent(event, container) {
+    switch (event.type) {
+        case 'start':
+            addStreamingStep(container, {
+                type: 'start',
+                content: `开始执行任务: ${event.task}`,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+            
+        case 'step_start':
+            addStreamingStep(container, {
+                type: 'step',
+                content: `执行步骤 ${event.step_number}`,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+            
+        case 'reasoning':
+            addStreamingStep(container, {
+                type: 'reasoning',
+                content: `思考: ${event.content}`,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+            
+        case 'acting':
+            addStreamingStep(container, {
+                type: 'acting',
+                content: `行动: 使用${event.tool_name}工具`,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+            
+        case 'tool_result':
+            const resultText = event.success ? 
+                `工具执行成功 (${event.duration.toFixed(2)}s)` : 
+                `工具执行失败: ${event.result}`;
+            addStreamingStep(container, {
+                type: 'tool_result',
+                content: resultText,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+            
+        case 'observing':
+            addStreamingStep(container, {
+                type: 'observing',
+                content: `观察: ${event.content.substring(0, 100)}...`,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+            
+        case 'complete':
+            addStreamingStep(container, {
+                type: 'complete',
+                content: `任务完成! 共执行${event.total_steps}步，耗时${event.total_duration.toFixed(2)}秒`,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+            
+        case 'error':
+        case 'timeout':
+        case 'abort':
+            addStreamingStep(container, {
+                type: 'error',
+                content: `执行${event.type}: ${event.reason || event.error || '超时'}`,
+                time: new Date(event.timestamp).toLocaleTimeString()
+            });
+            break;
+    }
+}
+
+function startStreamingMonitor(taskText) {
+    let stepCount = 0;
+    const streamingSteps = document.getElementById('streamingSteps');
+    
+    // 模拟流式输出（在实际应用中，这里应该连接到WebSocket或SSE）
+    streamingInterval = setInterval(async () => {
+        try {
+            // 获取最新的执行状态
+            const response = await fetch('/api/execution/status');
+            if (response.ok) {
+                const status = await response.json();
+                updateStreamingDisplay(status, streamingSteps);
+            }
+        } catch (error) {
+            console.log('流式监控暂时不可用，使用模拟显示');
+            // 使用模拟的流式输出
+            simulateStreamingOutput(taskText, streamingSteps);
+            clearInterval(streamingInterval);
+        }
+    }, 1000);
+}
+
+function simulateStreamingOutput(taskText, container) {
+    // 模拟ReAct执行过程的流式输出
+    const steps = [
+        {
+            type: 'reasoning',
+            content: `分析任务: ${taskText}`,
+            time: new Date().toLocaleTimeString()
+        },
+        {
+            type: 'reasoning', 
+            content: '确定执行策略：需要搜索信息并进行计算',
+            time: new Date().toLocaleTimeString()
+        },
+        {
+            type: 'acting',
+            content: '执行行动：使用search工具搜索相关信息',
+            time: new Date().toLocaleTimeString()
+        },
+        {
+            type: 'observing',
+            content: '观察结果：获得搜索数据，准备进行计算',
+            time: new Date().toLocaleTimeString()
+        },
+        {
+            type: 'acting',
+            content: '执行行动：使用calculator工具进行数值计算',
+            time: new Date().toLocaleTimeString()
+        },
+        {
+            type: 'observing',
+            content: '观察结果：计算完成，准备总结答案',
+            time: new Date().toLocaleTimeString()
+        },
+        {
+            type: 'reasoning',
+            content: '推理完成：整合信息，生成最终回答',
+            time: new Date().toLocaleTimeString()
+        }
+    ];
+    
+    let currentStep = 0;
+    
+    const stepInterval = setInterval(() => {
+        if (currentStep < steps.length) {
+            const step = steps[currentStep];
+            addStreamingStep(container, step);
+            currentStep++;
+        } else {
+            clearInterval(stepInterval);
+            addStreamingStep(container, {
+                type: 'complete',
+                content: '执行完成',
+                time: new Date().toLocaleTimeString()
+            });
+        }
+    }, 800);
+}
+
+function addStreamingStep(container, step) {
+    const stepDiv = document.createElement('div');
+    stepDiv.className = 'mb-2 p-2 border-start border-3';
+    
+    let borderColor = 'border-secondary';
+    let icon = 'fas fa-circle';
+    let textColor = 'text-secondary';
+    
+    switch (step.type) {
+        case 'reasoning':
+            borderColor = 'border-info';
+            icon = 'fas fa-brain';
+            textColor = 'text-info';
+            break;
+        case 'acting':
+            borderColor = 'border-warning';
+            icon = 'fas fa-cogs';
+            textColor = 'text-warning';
+            break;
+        case 'observing':
+            borderColor = 'border-success';
+            icon = 'fas fa-eye';
+            textColor = 'text-success';
+            break;
+        case 'complete':
+            borderColor = 'border-primary';
+            icon = 'fas fa-check';
+            textColor = 'text-primary';
+            break;
+    }
+    
+    stepDiv.className += ` ${borderColor}`;
+    stepDiv.innerHTML = `
+        <div class="d-flex justify-content-between align-items-start">
+            <div class="flex-grow-1">
+                <i class="${icon} ${textColor}"></i>
+                <strong class="${textColor}">${step.type.charAt(0).toUpperCase() + step.type.slice(1)}:</strong>
+                <span class="ms-2">${step.content}</span>
+            </div>
+            <small class="text-muted">${step.time}</small>
+        </div>
+    `;
+    
+    container.appendChild(stepDiv);
+    
+    // 自动滚动到底部
+    const streamingContent = document.getElementById('streamingContent');
+    streamingContent.scrollTop = streamingContent.scrollHeight;
+}
+
+function updateStreamingDisplay(status, container) {
+    // 实际应用中用于更新真实的执行状态
+    // 这里可以连接到后端的WebSocket或SSE
+}
+
+function stopStreamingMonitor() {
+    if (streamingInterval) {
+        clearInterval(streamingInterval);
+    }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block title %}轨迹详情 - B1 Agent 执行引擎{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="fas fa-search"></i> 执行轨迹详情</h1>
+    </div>
+</div>
+
+<div class="row mt-3">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-info-circle"></i> 基本信息</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <p><strong>轨迹ID:</strong> <code>{{ trace.trace_id }}</code></p>
+                        <p><strong>任务:</strong> {{ trace.task }}</p>
+                        <p><strong>最终结果:</strong> {{ trace.final_result }}</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>执行时长:</strong> {{ "%.2f"|format(trace.total_duration) }}秒</p>
+                        <p><strong>执行步数:</strong> {{ trace.total_steps }}</p>
+                        <p><strong>成功状态:</strong> 
+                            <span class="badge {% if trace.success %}bg-success{% else %}bg-danger{% endif %}">
+                                {{ "成功" if trace.success else "失败" }}
+                            </span>
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-list-ol"></i> 执行步骤详情</h5>
+            </div>
+            <div class="card-body">
+                {% if trace.steps %}
+                    {% for step in trace.steps %}
+                    <div class="card mb-3">
+                        <div class="card-header">
+                            <h6>步骤 {{ step.step_number }}
+                                {% if step.action %}
+                                    - {{ step.action.tool_name }}
+                                {% endif %}
+                            </h6>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <strong>思考:</strong>
+                                <div class="bg-light p-2 rounded mt-1">{{ step.thought or "无思考记录" }}</div>
+                            </div>
+                            
+                            {% if step.action %}
+                            <div class="mb-3">
+                                <strong>行动:</strong>
+                                <div class="bg-light p-2 rounded mt-1">
+                                    工具: {{ step.action.tool_name }}<br>
+                                    参数: {{ step.action.parameters | tojson if step.action.parameters else "无参数" }}<br>
+                                    结果: {{ step.action.result[:200] if step.action.result else "无结果" }}
+                                </div>
+                            </div>
+                            {% endif %}
+                            
+                            <div class="mb-3">
+                                <strong>观察:</strong>
+                                <div class="bg-light p-2 rounded mt-1">{{ step.observation or "无观察记录" }}</div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle"></i> 该轨迹没有执行步骤记录
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <a href="/traces" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> 返回轨迹列表
+        </a>
+    </div>
+</div>
+{% endblock %}

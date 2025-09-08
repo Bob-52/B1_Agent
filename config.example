@@ -1,0 +1,29 @@
+# Qwen-Plus模型配置
+QWEN_API_KEY=sk-cc5fd05959ce4dacaba4014612582dab
+QWEN_MODEL=qwen-plus
+
+# 搜索API配置
+USE_REAL_SEARCH=true
+
+# Google Custom Search API (推荐)
+GOOGLE_API_KEY=your_google_api_key_here
+GOOGLE_SEARCH_ENGINE_ID=your_search_engine_id_here
+
+# Bing Search API
+BING_API_KEY=your_bing_api_key_here
+BING_ENDPOINT=https://api.bing.microsoft.com/v7.0/search
+
+# SerpAPI (支持多个搜索引擎)
+SERPAPI_KEY=your_serpapi_key_here
+
+# 应用配置
+DEBUG=True
+LOG_LEVEL=INFO
+
+# Web服务配置
+HOST=127.0.0.1
+PORT=8000
+
+# 数据存储配置
+DATA_DIR=./data
+LOGS_DIR=./logs

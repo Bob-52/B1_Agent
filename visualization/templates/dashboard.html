@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block title %}仪表板 - B1 Agent 执行引擎{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="fas fa-tachometer-alt"></i> 系统仪表板</h1>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-3">
+        <div class="card bg-primary text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4>{{ stats.total_traces or 0 }}</h4>
+                        <p>总执行次数</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-play fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card bg-success text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4>{{ "%.1f"|format((stats.success_rate or 0) * 100) }}%</h4>
+                        <p>成功率</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-check fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card bg-info text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4>{{ stats.total_steps or 0 }}</h4>
+                        <p>总执行步数</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-list fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card bg-warning text-white">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h4>{{ stats.recent_activity or 0 }}</h4>
+                        <p>24小时内活动</p>
+                    </div>
+                    <div class="align-self-center">
+                        <i class="fas fa-clock fa-2x"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-list"></i> 最近执行记录</h5>
+            </div>
+            <div class="card-body">
+                {% if recent_traces %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>任务</th>
+                                <th>状态</th>
+                                <th>步数</th>
+                                <th>执行时间</th>
+                                <th>开始时间</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for trace in recent_traces %}
+                            <tr>
+                                <td>{{ trace.task[:50] }}...</td>
+                                <td>
+                                    {% if trace.success %}
+                                    <span class="badge bg-success">成功</span>
+                                    {% else %}
+                                    <span class="badge bg-danger">失败</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ trace.total_steps }}</td>
+                                <td>{{ "%.2f"|format(trace.total_duration or 0) }}s</td>
+                                <td>{{ trace.start_time[:19] }}</td>
+                                <td>
+                                    <a href="/trace/{{ trace.trace_id }}" class="btn btn-sm btn-outline-primary">
+                                        <i class="fas fa-eye"></i> 查看
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted">暂无执行记录</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-server"></i> 系统状态</h5>
+            </div>
+            <div class="card-body">
+                <p><strong>Agent状态:</strong> 
+                    {% if agent_available %}
+                    <span class="badge bg-success">可用</span>
+                    {% else %}
+                    <span class="badge bg-warning">未配置</span>
+                    {% endif %}
+                </p>
+                <p><strong>数据库大小:</strong> {{ stats.database_size.total_mb or 0 }} MB</p>
+                <hr>
+                <a href="/execute" class="btn btn-primary w-100">
+                    <i class="fas fa-play"></i> 执行新任务
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
