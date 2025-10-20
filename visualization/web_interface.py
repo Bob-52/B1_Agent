@@ -1,6 +1,7 @@
 """Web界面主入口"""
 import json
 import openai
+from datetime import datetime
 from fastapi import FastAPI, Request, HTTPException, Form
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -659,7 +660,7 @@ function startRealStreamingMonitor(taskText) {
                     }
                     
                     const chunk = decoder.decode(value);
-                    const lines = chunk.split('\\n');
+                    const lines = chunk.split('\n');
                     
                     for (const line of lines) {
                         if (line.startsWith('data: ')) {
